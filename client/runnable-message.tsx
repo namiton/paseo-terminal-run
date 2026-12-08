@@ -1,0 +1,290 @@
+// Draws an assistant message whose code blocks include shell commands: the Markdown as
+// Paseo draws it, and under each command block a row of actions and, once run, the
+// output of the Paseo terminal that runs it.
+
+import {
+  type PluginTimelineItemProps,
+  type PluginWorkspaceLayout,
+  useAgent,
+  usePaseo,
+  useWorkspaceLayout,
+} from "@getpaseo/plugin/client";
+import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+
+import { type MessageData, type Segment, type ShellKind, shellKindOf, splitMessage } from "../shared/blocks";
+import { setRun, useRun } from "./runs";
+import { TerminalView } from "./terminal-view";
+
+type Colors = PluginTimelineItemProps["theme"]["colors"];
+type Paseo = ReturnType<typeof usePaseo>;
+type Layout = PluginWorkspaceLayout;
+
+/** How long to wait for the shell's first output before typing the command. */
+const READY_TIMEOUT_MS = 5000;
+
+function isWindowsPath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
+interface ShellLaunch {
+  readonly command?: string;
+  readonly args?: string[];
+  readonly label: string;
+}
+
+/** How to start the block's shell on this host, or null when the host cannot run it. */
+function launchOf(shell: ShellKind, windows: boolean): ShellLaunch | null {
+  switch (shell) {
+    case "powershell":
+      return { command: "pwsh", args: ["-NoLogo"], label: "pwsh" };
+    case "cmd":
+      return windows ? { label: "cmd" } : null;
+    case "posix":
+      return windows ? null : { label: "shell" };
+  }
+}
+
+function hashText(text: string): string {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) {
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) | 0;
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Types the code into the terminal, one line per Enter. */
+function typeCode(paseo: Paseo, terminalId: string, code: string): void {
+  const lines = code.replace(/\r\n/g, "\n").replace(/\n+$/, "").split("\n");
+  paseo.terminals.ref(terminalId).write(`${lines.join("\r")}\r`);
+}
+
+async function waitForShell(paseo: Paseo, terminalId: string): Promise<void> {
+  const handle = paseo.terminals.ref(terminalId);
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const capture = await handle.capture({ stripAnsi: true });
+    if (capture.lines.some((line) => line.trim() !== "")) {
+      return;
+    }
+    await delay(150);
+  }
+}
+
+/** Paseo adds a tab for a new terminal; keep the user on the tab they were reading. */
+function keepFocus(layout: Layout, previousTabId: string | null, terminalId: string): void {
+  if (previousTabId === null) {
+    return;
+  }
+  const restore = (): void => {
+    try {
+      const state = layout.get();
+      const focused = state.tabs.find((tab) => tab.id === state.focusedTabId);
+      if (focused?.panelId === "paseo/terminal" && focused.params.terminalId === terminalId) {
+        layout.focus(previousTabId);
+      }
+    } catch {
+      // The workspace is not on this client; nothing to restore.
+    }
+  };
+  restore();
+  setTimeout(restore, 250);
+}
+
+function ActionButton({
+  label,
+  icon,
+  colors,
+  disabled,
+  primary,
+  onPress,
+}: {
+  label: string;
+  icon: string;
+  colors: Colors;
+  disabled?: boolean;
+  primary?: boolean;
+  onPress: () => void;
+}): ReactElement {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: primary === true ? colors.accent : colors.border,
+        backgroundColor: pressed ? colors.surface2 : colors.surface1,
+        opacity: disabled === true ? 0.5 : 1,
+      })}
+    >
+      <Icon name={icon} size={13} color={primary === true ? colors.accent : colors.foregroundMuted} />
+      <Text style={{ color: colors.foreground, fontSize: 12 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function CommandBlock({
+  segment,
+  runKey,
+  agentId,
+  colors,
+}: {
+  segment: Extract<Segment, { type: "code" }>;
+  runKey: string;
+  agentId: string;
+  colors: Colors;
+}): ReactElement {
+  const paseo = usePaseo();
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId) ?? "";
+  const cwd = useAgent(agentId, (agent) => agent.cwd) ?? "";
+  const layout = useWorkspaceLayout(workspaceId);
+  const run = useRun(runKey);
+  const [busy, setBusy] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const shell = shellKindOf(segment.language);
+  const launch = shell === null || cwd === "" ? null : launchOf(shell, isWindowsPath(cwd));
+
+  useEffect(() => {
+    setEnded(false);
+  }, [run?.terminalId]);
+
+  const start = useCallback(async () => {
+    if (launch === null || workspaceId === "") {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (run !== null && !ended) {
+        typeCode(paseo, run.terminalId, segment.code);
+        return;
+      }
+      let previousTabId: string | null = null;
+      try {
+        previousTabId = layout.get().focusedTabId;
+      } catch {
+        previousTabId = null;
+      }
+      const firstLine = segment.code.trim().split("\n")[0] ?? "";
+      const terminal = await paseo.terminals.create({
+        workspaceId,
+        cwd,
+        name: `実行: ${firstLine.slice(0, 40)}`,
+        ...(launch.command === undefined ? {} : { command: launch.command, args: launch.args ?? [] }),
+        size: { rows: 30, cols: 120 },
+      });
+      keepFocus(layout, previousTabId, terminal.id);
+      setRun(runKey, { terminalId: terminal.id, shellLabel: launch.label });
+      await waitForShell(paseo, terminal.id);
+      typeCode(paseo, terminal.id, segment.code);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [launch, workspaceId, cwd, run, ended, paseo, layout, segment.code, runKey]);
+
+  const interrupt = useCallback(() => {
+    if (run !== null) {
+      paseo.terminals.ref(run.terminalId).sendKeys(["C-c"]);
+    }
+  }, [paseo, run]);
+
+  const openTab = useCallback(() => {
+    if (run === null) {
+      return;
+    }
+    try {
+      layout.open({ panelId: "paseo/terminal", params: { terminalId: run.terminalId } });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [layout, run]);
+
+  const kill = useCallback(async () => {
+    if (run === null) {
+      return;
+    }
+    try {
+      await paseo.terminals.ref(run.terminalId).kill();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+    setRun(runKey, null);
+  }, [paseo, run, runKey]);
+
+  const live = run !== null && !ended;
+
+  return (
+    <View style={{ gap: 6 }}>
+      <Markdown>{segment.raw}</Markdown>
+      {launch === null ? null : (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <ActionButton
+            label={live ? "再実行" : "実行"}
+            icon={live ? "RotateCw" : "Play"}
+            colors={colors}
+            disabled={busy}
+            primary
+            onPress={() => void start()}
+          />
+          {live ? (
+            <>
+              <ActionButton label="中断" icon="Square" colors={colors} onPress={interrupt} />
+              <ActionButton label="ターミナルを開く" icon="SquareTerminal" colors={colors} onPress={openTab} />
+              <ActionButton label="終了" icon="X" colors={colors} onPress={() => void kill()} />
+            </>
+          ) : null}
+          {run === null ? null : (
+            <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
+              {ended ? `${run.shellLabel} · 終了済み` : run.shellLabel}
+            </Text>
+          )}
+        </View>
+      )}
+      {error === null ? null : <Text style={{ color: colors.statusDanger, fontSize: 12 }}>{error}</Text>}
+      {run === null ? null : (
+        <TerminalView paseo={paseo} terminalId={run.terminalId} live={live} colors={colors} onEnded={setEnded} />
+      )}
+    </View>
+  );
+}
+
+export function RunnableMessage({ item, agentId, theme }: PluginTimelineItemProps<MessageData>): ReactElement {
+  const segments = useMemo(() => splitMessage(item.data.text), [item.data.text]);
+  const messageKey = item.data.messageId ?? hashText(item.data.text);
+
+  return (
+    <View style={{ gap: 8 }}>
+      {segments.map((segment, position) =>
+        segment.type === "markdown" ? (
+          <Markdown key={`md-${position}`}>{segment.text}</Markdown>
+        ) : (
+          <CommandBlock
+            key={`code-${segment.index}`}
+            segment={segment}
+            runKey={`${agentId}:${messageKey}:${segment.index}`}
+            agentId={agentId}
+            colors={theme.colors}
+          />
+        ),
+      )}
+    </View>
+  );
+}

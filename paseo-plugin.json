@@ -1,0 +1,8 @@
+{
+  "id": "terminal-run",
+  "name": "Terminal run",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.19.3"
+  }
+}
