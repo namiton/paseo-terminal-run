@@ -14,7 +14,11 @@ After a run, the block also offers Run again (types the block into the same term
 
 While the terminal runs, a press on the output lets you type into the terminal there: keys go to the terminal as you press them, including Enter, Backspace, Tab, Escape, the arrow keys and Ctrl combinations, and pasted text. Text from an input method is sent once it is committed. On iOS and Android, typed text is sent with the Return key. The output shows no cursor position, and typed characters appear once the terminal echoes them, after about 0.1 seconds. Full-screen programs work better in the terminal's tab.
 
-## Languages
+## Display languages
+
+The plugin's text follows the Paseo app's language: Arabic, Chinese (Simplified), English, French, Japanese, Korean, Portuguese (Brazil), Russian and Spanish.
+
+## Code block languages
 
 - `powershell`, `pwsh`, `ps1`, `ps`: run in `pwsh`. PowerShell 7 must be on the daemon's PATH.
 - `cmd`, `bat`, `batch`: run in the default shell on Windows hosts only.

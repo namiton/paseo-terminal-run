@@ -2,7 +2,7 @@
 // press on the output focuses a hidden input field, and the keys typed there go straight to
 // the terminal.
 
-import { useSettings, type PluginTimelineItemProps, type usePaseo } from "@getpaseo/plugin/client";
+import { useSettings, useTranslation, type PluginTimelineItemProps, type usePaseo } from "@getpaseo/plugin/client";
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -19,6 +19,7 @@ import {
 
 import { type KeyPress, terminalBytesOf } from "../shared/keys";
 import { DEFAULT_VISIBLE_LINES, displaySettings } from "../shared/settings";
+import { messages } from "./translations";
 import { hasTextSelection, watchComposition } from "./web";
 
 type Colors = PluginTimelineItemProps["theme"]["colors"];
@@ -62,6 +63,7 @@ export function TerminalView({
   const [lines, setLines] = useState<string[]>([]);
   const [focused, setFocused] = useState(false);
   const [pending, setPending] = useState("");
+  const { t } = useTranslation(messages);
   const settings = useSettings(displaySettings);
   const visibleLines = settings.status === "ready" ? settings.values.visibleLines : DEFAULT_VISIBLE_LINES;
 
@@ -227,7 +229,7 @@ export function TerminalView({
   return (
     <View>
       <Pressable
-        accessibilityLabel="ターミナル"
+        accessibilityLabel={t("terminal.output")}
         disabled={!live}
         onPress={focusInput}
         style={{
@@ -273,7 +275,7 @@ export function TerminalView({
           autoCorrect={false}
           autoComplete="off"
           spellCheck={false}
-          accessibilityLabel="ターミナルへの入力"
+          accessibilityLabel={t("terminal.input")}
           style={{
             position: "absolute",
             left: 0,

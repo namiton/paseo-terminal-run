@@ -1,14 +1,16 @@
 // The plugin's tab under Settings > Plugins: the output's height in lines.
 
-import { type PluginSurfaceProps, useSettings } from "@getpaseo/plugin/client";
+import { type PluginSurfaceProps, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { Loading, ScrollView, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import type { ReactElement } from "react";
 import { Text, View } from "react-native";
 
 import { DEFAULT_VISIBLE_LINES, VISIBLE_LINE_CHOICES, displaySettings } from "../shared/settings";
+import { messages } from "./translations";
 
 export function TerminalRunSettingsScreen({ theme, layout }: PluginSurfaceProps): ReactElement {
   const settings = useSettings(displaySettings);
+  const { t } = useTranslation(messages);
 
   let body: ReactElement;
   if (settings.status === "loading") {
@@ -16,7 +18,7 @@ export function TerminalRunSettingsScreen({ theme, layout }: PluginSurfaceProps)
   } else if (settings.status === "error") {
     body = (
       <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>
-        設定を読み込めません: {settings.error}
+        {t("settings.readFailed", { error: settings.error })}
       </Text>
     );
   } else {
@@ -28,18 +30,18 @@ export function TerminalRunSettingsScreen({ theme, layout }: PluginSurfaceProps)
       choices.sort((left, right) => left - right);
     }
     body = (
-      <SettingsSection title="出力">
+      <SettingsSection title={t("settings.section")}>
         <SettingsSelect<string>
-          label="表示行数"
+          label={t("settings.visibleLines")}
           error={
             settings.status === "invalid"
-              ? `設定を読み込めません: ${settings.error}`
+              ? t("settings.readFailed", { error: settings.error })
               : settings.saveError === null
                 ? null
-                : `保存できませんでした: ${settings.saveError}`
+                : t("settings.saveFailed", { error: settings.saveError })
           }
           value={String(current)}
-          options={choices.map((lines) => ({ label: `${lines} 行`, value: String(lines) }))}
+          options={choices.map((lines) => ({ label: t("settings.lines", { count: lines }), value: String(lines) }))}
           disabled={settings.saving}
           onValueChange={(value) => {
             void settings.save({ visibleLines: Number(value) }, revision);

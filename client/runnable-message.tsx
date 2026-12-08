@@ -7,6 +7,7 @@ import {
   type PluginWorkspaceLayout,
   useAgent,
   usePaseo,
+  useTranslation,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
@@ -16,6 +17,7 @@ import { Pressable, Text, View } from "react-native";
 import { type MessageData, type Segment, type ShellKind, shellKindOf, splitMessage } from "../shared/blocks";
 import { setRun, useRun } from "./runs";
 import { TerminalView } from "./terminal-view";
+import { messages } from "./translations";
 
 type Colors = PluginTimelineItemProps["theme"]["colors"];
 type Paseo = ReturnType<typeof usePaseo>;
@@ -153,6 +155,7 @@ function CommandBlock({
   const cwd = useAgent(agentId, (agent) => agent.cwd) ?? "";
   const layout = useWorkspaceLayout(workspaceId);
   const run = useRun(runKey);
+  const { t } = useTranslation(messages);
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +188,7 @@ function CommandBlock({
       const terminal = await paseo.terminals.create({
         workspaceId,
         cwd,
-        name: `実行: ${firstLine.slice(0, 40)}`,
+        name: t("terminal.name", { command: firstLine.slice(0, 40) }),
         ...(launch.command === undefined ? {} : { command: launch.command, args: launch.args ?? [] }),
         size: { rows: 30, cols: 120 },
       });
@@ -198,7 +201,7 @@ function CommandBlock({
     } finally {
       setBusy(false);
     }
-  }, [launch, workspaceId, cwd, run, ended, paseo, layout, segment.code, runKey]);
+  }, [launch, workspaceId, cwd, run, ended, paseo, layout, segment.code, runKey, t]);
 
   const interrupt = useCallback(() => {
     if (run !== null) {
@@ -237,7 +240,7 @@ function CommandBlock({
       {launch === null ? null : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <ActionButton
-            label={live ? "再実行" : "実行"}
+            label={live ? t("action.runAgain") : t("action.run")}
             icon={live ? "RotateCw" : "Play"}
             colors={colors}
             disabled={busy}
@@ -246,14 +249,14 @@ function CommandBlock({
           />
           {live ? (
             <>
-              <ActionButton label="中断" icon="Square" colors={colors} onPress={interrupt} />
-              <ActionButton label="ターミナルを開く" icon="SquareTerminal" colors={colors} onPress={openTab} />
-              <ActionButton label="終了" icon="X" colors={colors} onPress={() => void kill()} />
+              <ActionButton label={t("action.interrupt")} icon="Square" colors={colors} onPress={interrupt} />
+              <ActionButton label={t("action.openTerminal")} icon="SquareTerminal" colors={colors} onPress={openTab} />
+              <ActionButton label={t("action.kill")} icon="X" colors={colors} onPress={() => void kill()} />
             </>
           ) : null}
           {run === null ? null : (
             <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
-              {ended ? `${run.shellLabel} · 終了済み` : run.shellLabel}
+              {ended ? t("status.exited", { shell: run.shellLabel }) : run.shellLabel}
             </Text>
           )}
         </View>
