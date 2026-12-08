@@ -17,6 +17,7 @@ import {
   View,
 } from "react-native";
 
+import { LINE_START, type LineCursor, afterKey, afterText, cursorColumn, trailingSpaces } from "../shared/cursor";
 import { type KeyPress, terminalBytesOf } from "../shared/keys";
 import { DEFAULT_VISIBLE_LINES, displaySettings } from "../shared/settings";
 import { messages } from "./translations";
@@ -38,6 +39,16 @@ const ECHO_READ_DELAYS_MS = [60, 200] as const;
 const MAX_LINES = 2000;
 
 const IS_WEB = Platform.OS === "web";
+
+/**
+ * Paseo's own code font stack on the web. A bare `monospace` falls back to a Japanese font on
+ * Japanese Windows, which draws `\` as `¥`. Native platforms take one family name.
+ */
+const MONO_FONT = Platform.select({
+  web: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+  ios: "Menlo",
+  default: "monospace",
+});
 
 function trimTrailingBlank(lines: readonly string[]): string[] {
   let end = lines.length;
@@ -63,6 +74,8 @@ export function TerminalView({
   const [lines, setLines] = useState<string[]>([]);
   const [focused, setFocused] = useState(false);
   const [pending, setPending] = useState("");
+  const [cursor, setCursor] = useState<LineCursor>(LINE_START);
+  const [inputStart, setInputStart] = useState(0);
   const { t } = useTranslation(messages);
   const settings = useSettings(displaySettings);
   const visibleLines = settings.status === "ready" ? settings.values.visibleLines : DEFAULT_VISIBLE_LINES;
@@ -124,6 +137,19 @@ export function TerminalView({
     }
   }, [live]);
 
+  // New output lines mean a new input line: the shell's cursor is back at its end.
+  useEffect(() => {
+    setCursor(LINE_START);
+  }, [lines.length]);
+
+  // Before anything is typed, the line holds the prompt, and the input starts after it.
+  const lastLineLength = Array.from(lines[lines.length - 1] ?? "").length;
+  useEffect(() => {
+    if (cursor.text?.length === 0) {
+      setInputStart(lastLineLength);
+    }
+  }, [cursor.text, lastLineLength]);
+
   const setPendingText = useCallback((text: string) => {
     pendingRef.current = text;
     setPending(text);
@@ -147,7 +173,11 @@ export function TerminalView({
     (suffix: string) => {
       const text = pendingRef.current.replace(/\r?\n/g, "\r");
       setPendingText("");
-      send(text + suffix);
+      const data = text + suffix;
+      if (data !== "") {
+        setCursor((current) => afterText(current, data));
+      }
+      send(data);
     },
     [send, setPendingText],
   );
@@ -199,6 +229,7 @@ export function TerminalView({
       const bytes = terminalBytesOf(press);
       if (bytes !== null) {
         event.preventDefault();
+        setCursor((current) => afterKey(current, press as KeyPress));
         send(bytes);
       }
     },
@@ -224,7 +255,15 @@ export function TerminalView({
 
   const typing = live && focused;
   const head = lines.length > 1 ? `${lines.slice(0, -1).join("\n")}\n` : "";
-  const last = lines[lines.length - 1] ?? "";
+  // The API drops spaces at the end of a line; the ones just typed are put back.
+  const lastChars = [
+    ...Array.from(lines[lines.length - 1] ?? ""),
+    ...Array<string>(typing ? trailingSpaces(cursor) : 0).fill(" "),
+  ];
+  const column = cursorColumn(cursor, lastChars.length, inputStart);
+  const beforeCursor = typing ? lastChars.slice(0, column).join("") : lastChars.join("");
+  const underCursor = lastChars[column] ?? " ";
+  const afterCursor = lastChars.slice(column + 1).join("");
 
   return (
     <View>
@@ -250,11 +289,17 @@ export function TerminalView({
         >
           <Text
             selectable
-            style={{ color: colors.foreground, fontFamily: "monospace", fontSize: 12, lineHeight: LINE_HEIGHT }}
+            style={{ color: colors.foreground, fontFamily: MONO_FONT, fontSize: 12, lineHeight: LINE_HEIGHT }}
           >
             {head}
-            {last}
-            {typing ? <Text style={{ color: colors.accent }}>{`${pending}▏`}</Text> : null}
+            {beforeCursor}
+            {typing ? (
+              <>
+                {pending === "" ? null : <Text style={{ color: colors.accent }}>{pending}</Text>}
+                <Text style={{ color: colors.surface1, backgroundColor: colors.foreground }}>{underCursor}</Text>
+                {afterCursor}
+              </>
+            ) : null}
           </Text>
         </ScrollView>
       </Pressable>

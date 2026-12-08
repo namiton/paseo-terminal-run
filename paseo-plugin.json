@@ -1,7 +1,8 @@
 {
   "id": "terminal-run",
   "name": "Terminal run",
-  "media": [],
+  "description": "Runs shell code blocks from agent messages in a Paseo terminal and shows the output under the block.",
+  "media": ["media/run.png", "media/before-run.png"],
   "requirements": {
     "paseo": ">=0.19.3"
   }
