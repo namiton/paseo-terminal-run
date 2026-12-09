@@ -9,6 +9,7 @@ export const AR_MESSAGES: Translation = {
     kill: "إنهاء الطرفية",
   },
   status: {
+    hiddenCharacters: "يحتوي على أحرف مخفية",
     exited: "{{- shell}} · انتهى",
   },
   terminal: {

@@ -9,6 +9,7 @@ export const FR_MESSAGES: Translation = {
     kill: "Arrêter le terminal",
   },
   status: {
+    hiddenCharacters: "Contient des caractères masqués",
     exited: "{{- shell}} · terminé",
   },
   terminal: {

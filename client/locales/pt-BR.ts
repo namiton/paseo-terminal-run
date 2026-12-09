@@ -9,6 +9,7 @@ export const PT_BR_MESSAGES: Translation = {
     kill: "Encerrar terminal",
   },
   status: {
+    hiddenCharacters: "Contém caracteres ocultos",
     exited: "{{- shell}} · encerrado",
   },
   terminal: {

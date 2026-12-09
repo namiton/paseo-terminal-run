@@ -9,6 +9,7 @@ export const ZH_CN_MESSAGES: Translation = {
     kill: "终止终端",
   },
   status: {
+    hiddenCharacters: "包含不可见字符",
     exited: "{{- shell}} · 已退出",
   },
   terminal: {

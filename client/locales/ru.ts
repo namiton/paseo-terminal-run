@@ -9,6 +9,7 @@ export const RU_MESSAGES: Translation = {
     kill: "Завершить терминал",
   },
   status: {
+    hiddenCharacters: "Содержит скрытые символы",
     exited: "{{- shell}} · завершён",
   },
   terminal: {

@@ -9,6 +9,7 @@ export const KO_MESSAGES: Translation = {
     kill: "터미널 종료",
   },
   status: {
+    hiddenCharacters: "숨겨진 문자가 포함되어 있습니다",
     exited: "{{- shell}} · 종료됨",
   },
   terminal: {

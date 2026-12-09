@@ -10,6 +10,7 @@ export const EN_MESSAGES = {
     kill: "Kill terminal",
   },
   status: {
+    hiddenCharacters: "Contains hidden characters",
     exited: "{{- shell}} · exited",
   },
   terminal: {

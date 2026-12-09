@@ -9,6 +9,7 @@ export const JA_MESSAGES: Translation = {
     kill: "終了",
   },
   status: {
+    hiddenCharacters: "表示されない文字を含みます",
     exited: "{{- shell}} · 終了済み",
   },
   terminal: {

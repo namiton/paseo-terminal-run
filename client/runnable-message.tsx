@@ -15,6 +15,7 @@ import { type ReactElement, useCallback, useEffect, useMemo, useState } from "re
 import { Pressable, Text, View } from "react-native";
 
 import { type MessageData, type Segment, type ShellKind, shellKindOf, splitMessage } from "../shared/blocks";
+import { hasHiddenCharacters } from "../shared/hidden";
 import { setRun, useRun } from "./runs";
 import { TerminalView } from "./terminal-view";
 import { messages } from "./translations";
@@ -162,13 +163,15 @@ function CommandBlock({
 
   const shell = shellKindOf(segment.language);
   const launch = shell === null || cwd === "" ? null : launchOf(shell, isWindowsPath(cwd));
+  // What runs must be what the user reads: a block with hidden characters is not typed.
+  const hidden = useMemo(() => hasHiddenCharacters(segment.code), [segment.code]);
 
   useEffect(() => {
     setEnded(false);
   }, [run?.terminalId]);
 
   const start = useCallback(async () => {
-    if (launch === null || workspaceId === "") {
+    if (launch === null || workspaceId === "" || hidden) {
       return;
     }
     setBusy(true);
@@ -201,7 +204,7 @@ function CommandBlock({
     } finally {
       setBusy(false);
     }
-  }, [launch, workspaceId, cwd, run, ended, paseo, layout, segment.code, runKey, t]);
+  }, [launch, workspaceId, cwd, hidden, run, ended, paseo, layout, segment.code, runKey, t]);
 
   const interrupt = useCallback(() => {
     if (run !== null) {
@@ -243,7 +246,7 @@ function CommandBlock({
             label={live ? t("action.runAgain") : t("action.run")}
             icon={live ? "RotateCw" : "Play"}
             colors={colors}
-            disabled={busy}
+            disabled={busy || hidden}
             primary
             onPress={() => void start()}
           />
@@ -253,6 +256,9 @@ function CommandBlock({
               <ActionButton label={t("action.openTerminal")} icon="SquareTerminal" colors={colors} onPress={openTab} />
               <ActionButton label={t("action.kill")} icon="X" colors={colors} onPress={() => void kill()} />
             </>
+          ) : null}
+          {hidden ? (
+            <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t("status.hiddenCharacters")}</Text>
           ) : null}
           {run === null ? null : (
             <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>

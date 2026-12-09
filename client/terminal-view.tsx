@@ -18,6 +18,7 @@ import {
 } from "react-native";
 
 import { LINE_START, type LineCursor, afterKey, afterText, cursorColumn, trailingSpaces } from "../shared/cursor";
+import { withoutHiddenCharacters } from "../shared/hidden";
 import { type KeyPress, terminalBytesOf } from "../shared/keys";
 import { DEFAULT_VISIBLE_LINES, displaySettings } from "../shared/settings";
 import { messages } from "./translations";
@@ -49,6 +50,10 @@ const MONO_FONT = Platform.select({
   ios: "Menlo",
   default: "monospace",
 });
+
+function hasLineBreak(text: string): boolean {
+  return /[\r\n]/.test(text);
+}
 
 function trimTrailingBlank(lines: readonly string[]): string[] {
   let end = lines.length;
@@ -171,7 +176,7 @@ export function TerminalView({
 
   const flushPending = useCallback(
     (suffix: string) => {
-      const text = pendingRef.current.replace(/\r?\n/g, "\r");
+      const text = withoutHiddenCharacters(pendingRef.current).replace(/\r\n|\n/g, "\r");
       setPendingText("");
       const data = text + suffix;
       if (data !== "") {
@@ -193,7 +198,11 @@ export function TerminalView({
     return watchComposition(inputRef.current, (isComposing) => {
       composing.current = isComposing;
       if (!isComposing) {
-        setTimeout(() => flushPending(""), 0);
+        setTimeout(() => {
+          if (!hasLineBreak(pendingRef.current)) {
+            flushPending("");
+          }
+        }, 0);
       }
     });
   }, [flushPending, live]);
@@ -201,7 +210,9 @@ export function TerminalView({
   const onChangeText = useCallback(
     (text: string) => {
       pendingRef.current = text;
-      if (IS_WEB && !composing.current) {
+      // Text with a line break was pasted: it waits in the field until Enter, as a terminal's
+      // bracketed paste does, so no line runs before the user has seen it.
+      if (IS_WEB && !composing.current && !hasLineBreak(text)) {
         flushPending("");
         return;
       }
@@ -223,7 +234,13 @@ export function TerminalView({
         }
         return;
       }
-      if (press.key === "Backspace" && pendingRef.current !== "") {
+      if (press.key === "Escape" && hasLineBreak(pendingRef.current)) {
+        event.preventDefault();
+        setPendingText("");
+        return;
+      }
+      // While pasted text waits, the field edits it; keys do not go to the terminal.
+      if (hasLineBreak(pendingRef.current) || (press.key === "Backspace" && pendingRef.current !== "")) {
         return;
       }
       const bytes = terminalBytesOf(press);
@@ -233,7 +250,7 @@ export function TerminalView({
         send(bytes);
       }
     },
-    [flushPending, send],
+    [flushPending, send, setPendingText],
   );
 
   const focusInput = useCallback(() => {

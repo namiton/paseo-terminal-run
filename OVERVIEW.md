@@ -28,6 +28,8 @@ The plugin's text follows the Paseo app's language: Arabic, Chinese (Simplified)
 ## Execution and data
 
 - A command runs only when the user presses Run or Run again. Nothing runs automatically.
+- What runs is what the block shows. A block that holds characters a code block does not show (control characters other than tab and line feed, zero-width and bidirectional format characters, the BOM, and line or paragraph separators) gets no Run action, and the block says why.
+- Pasted text that contains a line break waits in the output until Enter, so no pasted line runs before it is seen; Escape discards it. Hidden characters are removed from pasted text.
 - Commands run in a Paseo terminal on the daemon host, with the permissions of the user who runs the daemon, exactly as if they were typed into that terminal.
 - The plugin reads terminal output through the Paseo API and keeps it only on screen. It reads no files and sends no data outside the Paseo host.
 
@@ -36,4 +38,5 @@ The plugin's text follows the Paseo app's language: Arabic, Chinese (Simplified)
 - The output is read about every 0.6 seconds while it is on screen. It is shown as plain text in the theme's colors; the colors a program prints are not shown, because the plugin API returns terminal output without them.
 - The plugin API does not report the terminal's cursor, so the cursor shown in the output is worked out from the keys sent: typing, the arrow keys, Home, End, Backspace, Delete and the common Ctrl shortcuts. After history recall or Tab completion it returns to the end of the line, and it can be off when a program moves the cursor itself.
 - Typed characters appear once the terminal echoes them, after about 0.1 seconds. Full-screen programs work better in the terminal's tab.
+- Run again types the block into its terminal as it is. If the first run left a program waiting for input there, such as a REPL, the block goes to that program, not to the shell.
 - The link between a block and its terminal is kept in the app's memory. After the app restarts, the block offers Run again, and the earlier terminal stays open in its tab.
