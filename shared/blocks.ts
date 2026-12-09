@@ -15,7 +15,7 @@ export const messageSchema = z.object({
 export type MessageData = z.output<typeof messageSchema>;
 
 /** The shell a block's language names. */
-export type ShellKind = "powershell" | "cmd" | "posix";
+export type ShellKind = "powershell" | "cmd" | "bash" | "sh" | "zsh" | "posix";
 
 const SHELL_OF_LANGUAGE: Readonly<Record<string, ShellKind>> = {
   powershell: "powershell",
@@ -25,10 +25,10 @@ const SHELL_OF_LANGUAGE: Readonly<Record<string, ShellKind>> = {
   cmd: "cmd",
   bat: "cmd",
   batch: "cmd",
-  bash: "posix",
-  sh: "posix",
+  bash: "bash",
+  sh: "sh",
+  zsh: "zsh",
   shell: "posix",
-  zsh: "posix",
 };
 
 export function shellKindOf(language: string): ShellKind | null {

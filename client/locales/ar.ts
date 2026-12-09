@@ -10,6 +10,7 @@ export const AR_MESSAGES: Translation = {
   },
   status: {
     hiddenCharacters: "يحتوي على أحرف مخفية",
+    tabCharacters: "يحتوي على أحرف جدولة",
     exited: "{{- shell}} · انتهى",
   },
   terminal: {

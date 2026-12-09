@@ -6,6 +6,7 @@ import { useSettings, useTranslation, type PluginTimelineItemProps, type usePase
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -63,18 +64,29 @@ function trimTrailingBlank(lines: readonly string[]): string[] {
   return lines.slice(Math.max(0, end - MAX_LINES), end);
 }
 
+/** Reads in a row that may fail or come back empty before the terminal is looked up. */
+const READS_BEFORE_LOOKUP = 3;
+
 export function TerminalView({
   paseo,
+  workspaceId,
   terminalId,
   live,
+  acceptsInput,
   colors,
   onEnded,
+  onLineInput,
 }: {
   paseo: Paseo;
+  workspaceId: string;
   terminalId: string;
   live: boolean;
+  /** False while the block is typing itself into the terminal. */
+  acceptsInput: boolean;
   colors: Colors;
   onEnded: (ended: boolean) => void;
+  /** Whether the shell's input line may hold text that was typed here and not entered. */
+  onLineInput: (hasInput: boolean) => void;
 }): ReactElement {
   const [lines, setLines] = useState<string[]>([]);
   const [focused, setFocused] = useState(false);
@@ -98,23 +110,42 @@ export function TerminalView({
     }
     let alive = true;
     let previous = "";
-    let emptyReads = 0;
+    let missedReads = 0;
     const handle = paseo.terminals.ref(terminalId);
 
+    // An empty or failed read may mean the terminal is gone: after a few, look it up among the
+    // workspace's terminals, and report the end when it is not there.
+    const missed = async (): Promise<void> => {
+      missedReads++;
+      if (missedReads < READS_BEFORE_LOOKUP) {
+        return;
+      }
+      missedReads = 0;
+      try {
+        const { entries } = await paseo.terminals.list({ workspaceId });
+        if (alive && !entries.some((entry) => entry.id === terminalId)) {
+          onEnded(true);
+        }
+      } catch {
+        // The host cannot be reached; later reads try again.
+      }
+    };
+
     const read = async (): Promise<void> => {
+      // Nothing is read while the app is in the background.
+      if (AppState.currentState != null && AppState.currentState !== "active") {
+        return;
+      }
       try {
         const capture = await handle.capture({ start: -MAX_LINES, stripAnsi: true });
         if (!alive) {
           return;
         }
         if (capture.lines.length === 0) {
-          emptyReads++;
-          if (emptyReads >= 3 && (await handle.refresh()) === null && alive) {
-            onEnded(true);
-          }
+          await missed();
           return;
         }
-        emptyReads = 0;
+        missedReads = 0;
         const next = trimTrailingBlank(capture.lines);
         const joined = next.join("\n");
         if (joined !== previous) {
@@ -122,7 +153,9 @@ export function TerminalView({
           setLines(next);
         }
       } catch {
-        // A failed read is retried on the next tick.
+        if (alive) {
+          await missed();
+        }
       }
     };
 
@@ -134,18 +167,18 @@ export function TerminalView({
       readNow.current = () => {};
       clearInterval(timer);
     };
-  }, [paseo, terminalId, onEnded, live]);
+  }, [paseo, workspaceId, terminalId, onEnded, live]);
 
   useEffect(() => {
-    if (!live) {
+    if (!live || !acceptsInput) {
       inputRef.current?.blur();
     }
-  }, [live]);
+  }, [live, acceptsInput]);
 
-  // New output lines mean a new input line: the shell's cursor is back at its end.
+  // Text typed and not entered, or a line edited in a way the plugin cannot follow.
   useEffect(() => {
-    setCursor(LINE_START);
-  }, [lines.length]);
+    onLineInput(cursor.text === null || cursor.text.length > 0 || pending !== "");
+  }, [cursor, pending, onLineInput]);
 
   // Before anything is typed, the line holds the prompt, and the input starts after it.
   const lastLineLength = Array.from(lines[lines.length - 1] ?? "").length;
@@ -165,7 +198,12 @@ export function TerminalView({
       if (data === "") {
         return;
       }
-      paseo.terminals.ref(terminalId).write(data);
+      try {
+        paseo.terminals.ref(terminalId).write(data);
+      } catch {
+        // The host is not connected; the input is dropped.
+        return;
+      }
       stickToBottom.current = true;
       for (const delay of ECHO_READ_DELAYS_MS) {
         setTimeout(() => readNow.current(), delay);
@@ -254,10 +292,10 @@ export function TerminalView({
   );
 
   const focusInput = useCallback(() => {
-    if (live && !hasTextSelection()) {
+    if (live && acceptsInput && !hasTextSelection()) {
       inputRef.current?.focus();
     }
-  }, [live]);
+  }, [live, acceptsInput]);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -323,6 +361,7 @@ export function TerminalView({
       {live ? (
         <TextInput
           ref={inputNode}
+          editable={acceptsInput}
           value={pending}
           onChangeText={onChangeText}
           onKeyPress={onKeyPress}

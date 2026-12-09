@@ -10,6 +10,7 @@ export const FR_MESSAGES: Translation = {
   },
   status: {
     hiddenCharacters: "Contient des caractères masqués",
+    tabCharacters: "Contient des tabulations",
     exited: "{{- shell}} · terminé",
   },
   terminal: {

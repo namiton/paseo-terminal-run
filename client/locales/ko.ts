@@ -10,6 +10,7 @@ export const KO_MESSAGES: Translation = {
   },
   status: {
     hiddenCharacters: "숨겨진 문자가 포함되어 있습니다",
+    tabCharacters: "탭 문자가 포함되어 있습니다",
     exited: "{{- shell}} · 종료됨",
   },
   terminal: {

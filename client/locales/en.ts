@@ -11,6 +11,7 @@ export const EN_MESSAGES = {
   },
   status: {
     hiddenCharacters: "Contains hidden characters",
+    tabCharacters: "Contains tab characters",
     exited: "{{- shell}} · exited",
   },
   terminal: {

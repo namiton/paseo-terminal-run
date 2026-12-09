@@ -10,6 +10,7 @@ export const ZH_CN_MESSAGES: Translation = {
   },
   status: {
     hiddenCharacters: "包含不可见字符",
+    tabCharacters: "包含制表符",
     exited: "{{- shell}} · 已退出",
   },
   terminal: {

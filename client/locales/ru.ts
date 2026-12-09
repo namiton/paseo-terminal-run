@@ -10,6 +10,7 @@ export const RU_MESSAGES: Translation = {
   },
   status: {
     hiddenCharacters: "Содержит скрытые символы",
+    tabCharacters: "Содержит символы табуляции",
     exited: "{{- shell}} · завершён",
   },
   terminal: {

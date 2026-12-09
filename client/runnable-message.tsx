@@ -11,7 +11,7 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { type MessageData, type Segment, type ShellKind, shellKindOf, splitMessage } from "../shared/blocks";
@@ -37,17 +37,31 @@ interface ShellLaunch {
   readonly label: string;
 }
 
-/** How to start the block's shell on this host, or null when the host cannot run it. */
+/**
+ * How to start the block's shell on this host, or null when the host cannot run it. A block
+ * names its shell, so that shell is started by name: the host's default shell may be another
+ * one that reads the same text differently. Only `shell` blocks use the default shell.
+ */
 function launchOf(shell: ShellKind, windows: boolean): ShellLaunch | null {
   switch (shell) {
     case "powershell":
       return { command: "pwsh", args: ["-NoLogo"], label: "pwsh" };
     case "cmd":
-      return windows ? { label: "cmd" } : null;
+      return windows ? { command: "cmd.exe", args: [], label: "cmd" } : null;
+    case "bash":
+    case "sh":
+    case "zsh":
+      return windows ? null : { command: shell, args: [], label: shell };
     case "posix":
       return windows ? null : { label: "shell" };
   }
 }
+
+/** Clears what is typed on the shell's input line, in every shell the plugin starts. */
+const CLEAR_LINE_KEYS = ["C-c"] as const;
+
+/** How long the shell gets to draw a new prompt after the line is cleared. */
+const CLEAR_LINE_MS = 300;
 
 function hashText(text: string): string {
   let hash = 5381;
@@ -160,11 +174,21 @@ function CommandBlock({
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whether the shell's input line may hold something the user typed and did not enter.
+  const lineHasInput = useRef(false);
 
   const shell = shellKindOf(segment.language);
-  const launch = shell === null || cwd === "" ? null : launchOf(shell, isWindowsPath(cwd));
-  // What runs must be what the user reads: a block with hidden characters is not typed.
-  const hidden = useMemo(() => hasHiddenCharacters(segment.code), [segment.code]);
+  const launch =
+    shell === null || cwd === "" || segment.code.trim() === "" ? null : launchOf(shell, isWindowsPath(cwd));
+  // What runs must be what the user reads. Hidden characters act as keys, and a tab completes
+  // in the shell instead of being typed, so a block holding either is not typed.
+  const blockedReason = useMemo(() => {
+    if (hasHiddenCharacters(segment.code)) {
+      return "status.hiddenCharacters" as const;
+    }
+    return segment.code.includes("\t") ? ("status.tabCharacters" as const) : null;
+  }, [segment.code]);
+  const hidden = blockedReason !== null;
 
   useEffect(() => {
     setEnded(false);
@@ -178,6 +202,12 @@ function CommandBlock({
     setError(null);
     try {
       if (run !== null && !ended) {
+        // Typed text left on the line would run joined to the block, so it is cleared first.
+        if (lineHasInput.current) {
+          paseo.terminals.ref(run.terminalId).sendKeys([...CLEAR_LINE_KEYS]);
+          lineHasInput.current = false;
+          await delay(CLEAR_LINE_MS);
+        }
         typeCode(paseo, run.terminalId, segment.code);
         return;
       }
@@ -207,8 +237,14 @@ function CommandBlock({
   }, [launch, workspaceId, cwd, hidden, run, ended, paseo, layout, segment.code, runKey, t]);
 
   const interrupt = useCallback(() => {
-    if (run !== null) {
+    if (run === null) {
+      return;
+    }
+    try {
       paseo.terminals.ref(run.terminalId).sendKeys(["C-c"]);
+      lineHasInput.current = false;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [paseo, run]);
 
@@ -227,15 +263,20 @@ function CommandBlock({
     if (run === null) {
       return;
     }
+    // The block keeps its terminal until the terminal is gone, so a failed kill can be retried.
     try {
       await paseo.terminals.ref(run.terminalId).kill();
+      setRun(runKey, null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-    setRun(runKey, null);
   }, [paseo, run, runKey]);
 
   const live = run !== null && !ended;
+
+  const onLineInput = useCallback((hasInput: boolean) => {
+    lineHasInput.current = hasInput;
+  }, []);
 
   return (
     <View style={{ gap: 6 }}>
@@ -257,9 +298,9 @@ function CommandBlock({
               <ActionButton label={t("action.kill")} icon="X" colors={colors} onPress={() => void kill()} />
             </>
           ) : null}
-          {hidden ? (
-            <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t("status.hiddenCharacters")}</Text>
-          ) : null}
+          {blockedReason === null ? null : (
+            <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{t(blockedReason)}</Text>
+          )}
           {run === null ? null : (
             <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
               {ended ? t("status.exited", { shell: run.shellLabel }) : run.shellLabel}
@@ -269,7 +310,16 @@ function CommandBlock({
       )}
       {error === null ? null : <Text style={{ color: colors.statusDanger, fontSize: 12 }}>{error}</Text>}
       {run === null ? null : (
-        <TerminalView paseo={paseo} terminalId={run.terminalId} live={live} colors={colors} onEnded={setEnded} />
+        <TerminalView
+          paseo={paseo}
+          workspaceId={workspaceId}
+          terminalId={run.terminalId}
+          live={live}
+          acceptsInput={!busy}
+          colors={colors}
+          onEnded={setEnded}
+          onLineInput={onLineInput}
+        />
       )}
     </View>
   );
